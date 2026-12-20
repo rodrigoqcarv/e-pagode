@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>É pagode?</title>
-<meta name="claude:search" content="A Shazam-style app that listens to a song and tells you whether it is pagode. Tap the big pandeiro button to record or pick an audio file, and it checks each criterion (pandeiro present, out of tune) with adjustable thresholds. Bold red screen with a white pandeiro button, verdict card and criteria settings. Also called a pagode detector or pagodômetro.">
+<meta name="claude:search" content="A Shazam-style app that listens to a song and shows the chance it is pagode on a pagodômetro gauge. Tap the big pandeiro button to listen or pick an audio file; it scores each criterion (pandeiro present, out of tune) with adjustable thresholds and weights. Bold red screen with a white pandeiro button, verdict card and criteria settings. Also called a pagode detector or pagodômetro.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -44,7 +44,7 @@ button,select,input{font:inherit}
 <header class="hero">
   <div class="wrap">
     <h1>É pagode?</h1>
-    <p>Play the song near your phone and tap the pandeiro. It listens for 10 seconds.</p>
+    <p>Play the song near your phone and tap the pandeiro. It listens for 20 seconds.</p>
     <div class="stage" id="stage">
       <div class="ring"></div><div class="ring"></div><div class="ring"></div>
       <button id="go" aria-label="Listen to a song">
@@ -73,6 +73,8 @@ button,select,input{font:inherit}
 .verdict.yes{background:var(--yes);color:#2a1300;border-color:transparent}
 .verdict h2{font-size:clamp(34px,8vw,48px)}
 .verdict p{margin:8px 0 0}
+.gauge{max-width:300px;margin:0 auto 6px}.gauge svg{display:block;width:100%}
+.gauge-label{font-weight:700}
 .crit{display:grid;gap:12px;margin-top:16px}
 .c{border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .c .top{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
@@ -112,14 +114,10 @@ input[type=range]{width:100%;accent-color:var(--red);min-height:44px}
 <section class="settings">
   <div class="wrap">
     <h2>Criteria</h2>
-    <p class="small">Change these anytime; the last verdict updates as you go. Settings stay on this device.</p>
-    <div class="rule">
-      <label for="rule">It's pagode when</label>
-      <select id="rule"><option value="all">all criteria pass</option><option value="any">any criterion passes</option></select>
-    </div>
+    <p class="small">Each criterion adds its % to the pagodômetro. Change these anytime; the last verdict updates as you go. Settings stay on this device.</p>
     <div id="sets"></div>
     <button class="reset" id="reset">Reset to defaults</button>
-    <p class="small" style="margin-top:18px">How it works: everything runs on your phone, nothing is uploaded. It analyses up to 30 seconds from the middle of the clip. These are sound heuristics, not a trained model, so shakers or hi-hats can look like a pandeiro. Check a few real songs and tune the thresholds.</p>
+    <p class="small" style="margin-top:18px">How it works: everything runs on your phone, nothing is uploaded. With a song file it analyses 0:10 to 0:30; live listening takes 20 seconds. These are sound heuristics, not a trained model, so shakers or hi-hats can look like a pandeiro. Check a few real songs and tune the thresholds.</p>
   </div>
 </section>
 
@@ -134,37 +132,41 @@ $('jingles').innerHTML=[0,1,2,3,4].map(i=>{const a=(i*72-90)*Math.PI/180,x=100+7
 
 /* ---------- CRITERIA: add new ones here ---------- */
 const CRITERIA=[
-  {id:'pandeiro',name:'Has pandeiro',unit:'/100',min:0,max:100,step:1,def:55,
+  {id:'pandeiro',name:'Has pandeiro',unit:'/100',min:0,max:100,step:1,def:55,weight:60,graded:0,
    value:f=>f.pandeiro,pass:(v,t)=>v>=t,
-   hint:'Jingle shimmer (5–10 kHz) with a steady 16th-note groove.',
+   hint:'Jingle shimmer (5–10 kHz) with a steady 16th-note groove. Yes or no: it adds its full % when it passes.',
    fmt:v=>Math.round(v)},
-  {id:'offtune',name:'Out of tune',unit:' cents',min:3,max:25,step:0.5,def:10,
+  {id:'offtune',name:'Out of tune',unit:' cents',min:3,max:25,step:0.5,def:10,weight:40,graded:6,
    value:f=>f.offCents,pass:(v,t)=>v>=t,
-   hint:'Average distance of the notes from the song’s own tuning. 0 is perfect, 25 is random.',
+   hint:'Average distance of the notes from the song’s own tuning (0 is perfect, 25 is random). Full % at the threshold, fading to 0 at 6 cents below it.',
    fmt:v=>v.toFixed(1)}
 ];
-const KEY='pagode-criteria-v1';
-const defaults=()=>({rule:'all',crit:Object.fromEntries(CRITERIA.map(c=>[c.id,{on:true,th:c.def}]))});
+const KEY='pagode-criteria-v2';
+const defaults=()=>({crit:Object.fromEntries(CRITERIA.map(c=>[c.id,{on:true,th:c.def,w:c.weight}]))});
 let S=defaults();
-try{const s=JSON.parse(localStorage.getItem(KEY));if(s){S.rule=s.rule||'all';for(const c of CRITERIA)if(s.crit?.[c.id])S.crit[c.id]=s.crit[c.id]}}catch(e){}
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s)for(const c of CRITERIA)if(s.crit?.[c.id])S.crit[c.id]={...S.crit[c.id],...s.crit[c.id]}}catch(e){}
 const hd=window.claude?.hot?.data;if(hd?.crit)S=hd;
+const points=(c,v,s)=>{if(!s.on)return 0;if(c.pass(v,s.th))return s.w;return c.graded?s.w*clamp(1-(s.th-v)/c.graded):0};
 window.claude?.hot?.snapshot?.(()=>S);
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let last=null;
 
 function renderSets(){
-  $('rule').value=S.rule;
   $('sets').innerHTML=CRITERIA.map(c=>{const s=S.crit[c.id];return `<div class="set">
    <div class="top"><b>${c.name}</b><label class="sw"><input type="checkbox" id="on-${c.id}" ${s.on?'checked':''} aria-label="Use ${c.name}"><span></span></label></div>
    <p class="small" style="margin:4px 0 0">${c.hint}</p>
    <label for="th-${c.id}" class="small">Passes at ≥ <b id="tv-${c.id}">${c.fmt(+s.th)}</b>${c.unit}</label>
-   <input type="range" id="th-${c.id}" min="${c.min}" max="${c.max}" step="${c.step}" value="${s.th}"></div>`}).join('');
+   <input type="range" id="th-${c.id}" min="${c.min}" max="${c.max}" step="${c.step}" value="${s.th}">
+   <label for="w-${c.id}" class="small">Worth up to <b id="wv-${c.id}">${s.w}</b>%</label>
+   <input type="range" id="w-${c.id}" min="0" max="100" step="5" value="${s.w}"></div>`}).join('')+`<p class="small" id="wsum"></p>`;
+  wsum();
   for(const c of CRITERIA){
     $('on-'+c.id).onchange=e=>{S.crit[c.id].on=e.target.checked;save();renderResult()};
     $('th-'+c.id).oninput=e=>{S.crit[c.id].th=+e.target.value;$('tv-'+c.id).textContent=c.fmt(+e.target.value);save();renderResult()};
+    $('w-'+c.id).oninput=e=>{S.crit[c.id].w=+e.target.value;$('wv-'+c.id).textContent=e.target.value;wsum();save();renderResult()};
   }
 }
-$('rule').onchange=e=>{S.rule=e.target.value;save();renderResult()};
+function wsum(){const t=CRITERIA.reduce((a,c)=>a+(S.crit[c.id].on?S.crit[c.id].w:0),0);$('wsum').textContent=t===100?'Weights add up to 100%.':`Weights add up to ${t}%. The gauge stops at 100%.`}
 $('reset').onclick=()=>{S=defaults();save();renderSets();renderResult()};
 
 function renderResult(){
@@ -172,12 +174,13 @@ function renderResult(){
   const f=last;
   if(f.error){$('result').innerHTML=`<div class="verdict"><h2>Hmm…</h2><p>${f.error}</p></div>`;return}
   const rows=CRITERIA.map(c=>{const s=S.crit[c.id],v=c.value(f),p=c.pass(v,s.th);return{c,s,v,p}});
-  const act=rows.filter(r=>r.s.on);
-  const yes=act.length>0&&(S.rule==='all'?act.every(r=>r.p):act.some(r=>r.p));
-  $('result').innerHTML=`<div class="verdict ${yes?'yes':''}"><h2>${yes?'É pagode!':'Não é pagode'}</h2>
-   <p>${act.length?`${act.filter(r=>r.p).length} of ${act.length} criteria passed`:'Turn on at least one criterion'} · ${f.source}</p></div>
-   <div class="crit">${rows.map(({c,s,v,p})=>{const pct=x=>clamp((x-c.min)/(c.max-c.min))*100;return `<div class="c">
-    <div class="top"><b>${c.name}</b><span class="tag ${!s.on?'off':p?'p':'f'}">${!s.on?'Off':p?'Pass ✓':'Fail ✗'}</span></div>
+  rows.forEach(r=>r.pts=points(r.c,r.v,r.s));
+  const pct=Math.round(Math.min(100,rows.reduce((a,r)=>a+r.pts,0)));
+  const word=pct>=80?'É pagode!':pct>=50?'Cheira a pagode…':pct>0?'Pouco pagode':'Não é pagode';
+  $('result').innerHTML=`<div class="verdict ${pct>=50?'yes':''}"><div class="gauge">${gauge(pct)}</div><h2>${word}</h2>
+   <p>Chance of pagode · ${f.source}</p></div>
+   <div class="crit">${rows.map(({c,s,v,p,pts})=>{const pct=x=>clamp((x-c.min)/(c.max-c.min))*100;return `<div class="c">
+    <div class="top"><b>${c.name}</b><span class="tag ${!s.on?'off':pts>0?'p':'f'}">${!s.on?'Off':'+'+Math.round(pts)+'%'}</span></div>
     <div class="val">${c.fmt(v)}<span class="small">${c.unit}</span></div>
     <div class="bar"><i style="width:${pct(v)}%"></i><s style="left:calc(${pct(s.th)}% - 1px)"></s></div>
     <div class="small">Line = your threshold (${c.fmt(+s.th)}${c.unit})</div></div>`}).join('')}</div>
@@ -192,11 +195,20 @@ function renderResult(){
    </div></details>`;
 }
 
+function gauge(p){
+  const a=Math.PI*(1-p/100),x=100+80*Math.cos(a),y=100-80*Math.sin(a),nx=100+62*Math.cos(a),ny=100-62*Math.sin(a);
+  const ticks=[0,25,50,75,100].map(t=>{const b=Math.PI*(1-t/100);return `<line x1="${100+92*Math.cos(b)}" y1="${100-92*Math.sin(b)}" x2="${100+99*Math.cos(b)}" y2="${100-99*Math.sin(b)}" stroke="currentColor" stroke-width="2" opacity=".5"/>`}).join('');
+  return `<svg viewBox="0 0 200 116" role="img" aria-label="Pagodômetro: ${p}%"><path d="M20 100A80 80 0 0 1 180 100" fill="none" stroke="currentColor" stroke-opacity=".15" stroke-width="18" stroke-linecap="round"/>
+  ${p>0?`<path d="M20 100A80 80 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}" fill="none" stroke="#c8102e" stroke-width="18" stroke-linecap="round"/>`:''}${ticks}
+  <line x1="100" y1="100" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="100" cy="100" r="7" fill="currentColor"/>
+  <text x="100" y="80" text-anchor="middle" font-family="Archivo Black,Impact,sans-serif" font-size="30" fill="currentColor">${p}%</text></svg>`;
+}
+
 /* ---------- audio ---------- */
 let actx;const ctx=()=>actx||(actx=new (window.AudioContext||window.webkitAudioContext)());
 function decode(ab){return new Promise((res,rej)=>{const p=ctx().decodeAudioData(ab,res,rej);if(p&&p.then)p.then(res,rej)})}
-async function toMono(buf){
-  let st=0,d=buf.duration;if(d>30){st=(d-30)/2;d=30}
+async function toMono(buf,whole){
+  let st=0,d=buf.duration;if(!whole&&d>=13){st=10;d=Math.min(20,d-10)}
   const oc=new OfflineAudioContext(1,Math.ceil(d*SR),SR);
   const s=oc.createBufferSource();s.buffer=buf;s.connect(oc.destination);s.start(0,st,d);
   return (await oc.startRendering()).getChannelData(0);
@@ -276,7 +288,7 @@ async function run(getSamples,source){
   busy=false;stage.classList.remove('listening');status('Tap to listen again');renderResult();
   $('result').scrollIntoView({behavior:'smooth',block:'start'});
 }
-async function fromFile(file,source){status('Reading audio…');return toMono(await decode(await file.arrayBuffer()))}
+async function fromFile(file,source){status('Reading audio…');return toMono(await decode(await file.arrayBuffer()),false)}
 function micAllowed(){
   if(!navigator.mediaDevices?.getUserMedia||!window.isSecureContext)return false;
   let framed=true;try{framed=window.self!==window.top}catch(e){}
@@ -296,11 +308,11 @@ async function recordMic(secs){
   await done;proc.disconnect();srcN.disconnect();st.getTracks().forEach(t=>t.stop());stage.style.setProperty('--lvl',0);
   const raw=new Float32Array(n);let o=0;for(const p of parts){raw.set(p,o);o+=p.length}
   const buf=c.createBuffer(1,n,c.sampleRate);buf.getChannelData(0).set(raw);
-  return toMono(buf);
+  return toMono(buf,true);
 }
 $('go').onclick=()=>{
   if(busy)return;
-  if(micAllowed()){status('Allow the microphone…');run(()=>recordMic(10),'live listening').catch(()=>{})}
+  if(micAllowed()){status('Allow the microphone…');run(()=>recordMic(20),'live listening').catch(()=>{})}
   else{status('Record the song, then come back');$('rec').click()}
 };
 $('rec').onchange=e=>{const f=e.target.files[0];if(f)run(()=>fromFile(f),'your recording');e.target.value=''};
