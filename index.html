@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>É pagode?</title>
+<meta name="claude:search" content="A Shazam-style app that listens to a song and tells you whether it is pagode. Tap the big pandeiro button to record or pick an audio file, and it checks each criterion (pandeiro present, out of tune) with adjustable thresholds. Bold red screen with a white pandeiro button, verdict card and criteria settings. Also called a pagode detector or pagodômetro.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--red:light-dark(#c8102e,#7d0a1d);--red2:light-dark(#a00d25,#5c0715);--bg:light-dark(#fff,#140a0c);--ink:light-dark(#1b1013,#f6eef0);--mute:light-dark(#6b5a5e,#b9a6aa);--line:light-dark(#eadfe1,#33222a);--card:light-dark(#fbf6f7,#1f1216);--yes:#ffc845;--ok:light-dark(#0b7a43,#4fd18b);--no:light-dark(#c8102e,#ff6b7f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Archivo Black",Impact,sans-serif;font-weight:400;line-height:1.05;margin:0}
+button,select,input{font:inherit}
+.wrap{max-width:760px;margin:0 auto;padding:0 18px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--red);color:#fff;padding:28px 0 36px;text-align:center}
+.hero h1{font-size:clamp(36px,9vw,52px)}
+.hero p{margin:6px 0 0;opacity:.9}
+.stage{position:relative;width:min(70vw,260px);aspect-ratio:1;margin:28px auto 18px}
+.ring{position:absolute;inset:0;border-radius:50%;border:3px solid #fff;opacity:0}
+.listening .ring{animation:pulse 1.8s ease-out infinite}
+.listening .ring:nth-child(2){animation-delay:.6s}.listening .ring:nth-child(3){animation-delay:1.2s}
+@keyframes pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.55);opacity:0}}
+#go{position:absolute;inset:0;border-radius:50%;border:0;background:#fff;cursor:pointer;padding:0;box-shadow:0 14px 40px rgba(0,0,0,.25);transition:transform .15s}
+#go:active{transform:scale(.96)}#go:focus-visible{outline:4px solid var(--yes);outline-offset:6px}
+#go svg{width:100%;height:100%;display:block}
+.listening #go svg{animation:shake .16s linear infinite alternate}
+.listening #go{transform:scale(calc(1 + var(--lvl,0)*.08))}
+@keyframes shake{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
+#status{font-weight:700;font-size:18px;min-height:28px}
+.alt{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px}
+.alt button,.alt label{background:var(--red2);color:#fff;border:2px solid rgba(255,255,255,.5);border-radius:999px;padding:10px 16px;min-height:44px;cursor:pointer;font-weight:600;font-size:15px}
+.alt button:focus-visible,.alt label:focus-within{outline:3px solid var(--yes);outline-offset:2px}
+.hide{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+</style>
+<header class="hero">
+  <div class="wrap">
+    <h1>É pagode?</h1>
+    <p>Play the song near your phone and tap the pandeiro. It listens for 10 seconds.</p>
+    <div class="stage" id="stage">
+      <div class="ring"></div><div class="ring"></div><div class="ring"></div>
+      <button id="go" aria-label="Listen to a song">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <circle cx="100" cy="100" r="78" fill="#7a3b1c"/>
+          <circle cx="100" cy="100" r="66" fill="#f3e3c3"/>
+          <circle cx="100" cy="100" r="66" fill="none" stroke="#e2cda3" stroke-width="2"/>
+          <g id="jingles"></g>
+          <text x="100" y="108" text-anchor="middle" font-family="Archivo Black,Impact,sans-serif" font-size="22" fill="#c8102e">TAP</text>
+        </svg>
+      </button>
+    </div>
+    <div id="status" role="status" aria-live="polite">Tap to listen</div>
+    <div class="alt">
+      <label>Pick a song file<input class="hide" type="file" id="pick" accept="audio/*,video/*"></label>
+      <button id="demoY">Demo: pagode</button>
+      <button id="demoN">Demo: not pagode</button>
+    </div>
+    <input class="hide" type="file" id="rec" accept="audio/*,video/*" capture tabindex="-1" aria-hidden="true">
+  </div>
+</header>
+
+<style>
+.result{padding:28px 0 8px}
+.verdict{border-radius:18px;padding:22px;text-align:center;background:var(--card);border:1px solid var(--line)}
+.verdict.yes{background:var(--yes);color:#2a1300;border-color:transparent}
+.verdict h2{font-size:clamp(34px,8vw,48px)}
+.verdict p{margin:8px 0 0}
+.crit{display:grid;gap:12px;margin-top:16px}
+.c{border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.c .top{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
+.c b{font-size:17px}
+.tag{font-weight:700;font-size:14px}.tag.p{color:var(--ok)}.tag.f{color:var(--no)}.tag.off{color:var(--mute)}
+.val{font-size:28px;font-family:"Archivo Black",Impact,sans-serif}
+.bar{position:relative;height:10px;border-radius:5px;background:var(--line);margin:8px 0 4px}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--red)}
+.bar s{position:absolute;top:-5px;bottom:-5px;width:3px;background:var(--ink);border-radius:2px;text-decoration:none}
+.small{font-size:13px;color:var(--mute)}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.kv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;font-size:15px}
+.empty{color:var(--mute);text-align:center;padding:10px 0}
+</style>
+<section class="result">
+  <div class="wrap" id="result">
+    <p class="empty">Your verdict will show up here.</p>
+  </div>
+</section>
+
+<style>
+.settings{padding:20px 0 40px}
+.settings h2{font-size:26px;margin-bottom:4px}
+.rule{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0}
+select{min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px}
+.set{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:12px}
+.set .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.sw{position:relative;width:52px;height:30px;flex:none}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.sw span{position:absolute;inset:0;border-radius:15px;background:var(--line);transition:.2s;pointer-events:none}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.sw input:checked+span{background:var(--red)}.sw input:checked+span::after{transform:translateX(22px)}
+.sw input:focus-visible+span{outline:3px solid var(--yes);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--red);min-height:44px}
+.reset{background:none;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer;margin-top:14px}
+</style>
+<section class="settings">
+  <div class="wrap">
+    <h2>Criteria</h2>
+    <p class="small">Change these anytime; the last verdict updates as you go. Settings stay on this device.</p>
+    <div class="rule">
+      <label for="rule">It's pagode when</label>
+      <select id="rule"><option value="all">all criteria pass</option><option value="any">any criterion passes</option></select>
+    </div>
+    <div id="sets"></div>
+    <button class="reset" id="reset">Reset to defaults</button>
+    <p class="small" style="margin-top:18px">How it works: everything runs on your phone, nothing is uploaded. It analyses up to 30 seconds from the middle of the clip. These are sound heuristics, not a trained model, so shakers or hi-hats can look like a pandeiro. Check a few real songs and tune the thresholds.</p>
+  </div>
+</section>
+
+<script>
+{
+const SR=22050;
+const $=id=>document.getElementById(id);
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+
+/* pandeiro jingles drawing */
+$('jingles').innerHTML=[0,1,2,3,4].map(i=>{const a=(i*72-90)*Math.PI/180,x=100+72*Math.cos(a),y=100+72*Math.sin(a);return `<rect x="${x-9}" y="${y-7}" width="18" height="14" rx="3" fill="#5a2a12"/><circle cx="${x-4}" cy="${y}" r="7" fill="#d9d9d9" stroke="#999"/><circle cx="${x+4}" cy="${y}" r="7" fill="#eee" stroke="#999"/>`}).join('');
+
+/* ---------- CRITERIA: add new ones here ---------- */
+const CRITERIA=[
+  {id:'pandeiro',name:'Has pandeiro',unit:'/100',min:0,max:100,step:1,def:55,
+   value:f=>f.pandeiro,pass:(v,t)=>v>=t,
+   hint:'Jingle shimmer (5–10 kHz) with a steady 16th-note groove.',
+   fmt:v=>Math.round(v)},
+  {id:'offtune',name:'Out of tune',unit:' cents',min:3,max:25,step:0.5,def:10,
+   value:f=>f.offCents,pass:(v,t)=>v>=t,
+   hint:'Average distance of the notes from the song’s own tuning. 0 is perfect, 25 is random.',
+   fmt:v=>v.toFixed(1)}
+];
+const KEY='pagode-criteria-v1';
+const defaults=()=>({rule:'all',crit:Object.fromEntries(CRITERIA.map(c=>[c.id,{on:true,th:c.def}]))});
+let S=defaults();
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s){S.rule=s.rule||'all';for(const c of CRITERIA)if(s.crit?.[c.id])S.crit[c.id]=s.crit[c.id]}}catch(e){}
+const hd=window.claude?.hot?.data;if(hd?.crit)S=hd;
+window.claude?.hot?.snapshot?.(()=>S);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let last=null;
+
+function renderSets(){
+  $('rule').value=S.rule;
+  $('sets').innerHTML=CRITERIA.map(c=>{const s=S.crit[c.id];return `<div class="set">
+   <div class="top"><b>${c.name}</b><label class="sw"><input type="checkbox" id="on-${c.id}" ${s.on?'checked':''} aria-label="Use ${c.name}"><span></span></label></div>
+   <p class="small" style="margin:4px 0 0">${c.hint}</p>
+   <label for="th-${c.id}" class="small">Passes at ≥ <b id="tv-${c.id}">${c.fmt(+s.th)}</b>${c.unit}</label>
+   <input type="range" id="th-${c.id}" min="${c.min}" max="${c.max}" step="${c.step}" value="${s.th}"></div>`}).join('');
+  for(const c of CRITERIA){
+    $('on-'+c.id).onchange=e=>{S.crit[c.id].on=e.target.checked;save();renderResult()};
+    $('th-'+c.id).oninput=e=>{S.crit[c.id].th=+e.target.value;$('tv-'+c.id).textContent=c.fmt(+e.target.value);save();renderResult()};
+  }
+}
+$('rule').onchange=e=>{S.rule=e.target.value;save();renderResult()};
+$('reset').onclick=()=>{S=defaults();save();renderSets();renderResult()};
+
+function renderResult(){
+  if(!last)return;
+  const f=last;
+  if(f.error){$('result').innerHTML=`<div class="verdict"><h2>Hmm…</h2><p>${f.error}</p></div>`;return}
+  const rows=CRITERIA.map(c=>{const s=S.crit[c.id],v=c.value(f),p=c.pass(v,s.th);return{c,s,v,p}});
+  const act=rows.filter(r=>r.s.on);
+  const yes=act.length>0&&(S.rule==='all'?act.every(r=>r.p):act.some(r=>r.p));
+  $('result').innerHTML=`<div class="verdict ${yes?'yes':''}"><h2>${yes?'É pagode!':'Não é pagode'}</h2>
+   <p>${act.length?`${act.filter(r=>r.p).length} of ${act.length} criteria passed`:'Turn on at least one criterion'} · ${f.source}</p></div>
+   <div class="crit">${rows.map(({c,s,v,p})=>{const pct=x=>clamp((x-c.min)/(c.max-c.min))*100;return `<div class="c">
+    <div class="top"><b>${c.name}</b><span class="tag ${!s.on?'off':p?'p':'f'}">${!s.on?'Off':p?'Pass ✓':'Fail ✗'}</span></div>
+    <div class="val">${c.fmt(v)}<span class="small">${c.unit}</span></div>
+    <div class="bar"><i style="width:${pct(v)}%"></i><s style="left:calc(${pct(s.th)}% - 1px)"></s></div>
+    <div class="small">Line = your threshold (${c.fmt(+s.th)}${c.unit})</div></div>`}).join('')}</div>
+   <details><summary>Details of the sound</summary><div class="kv">
+    <span>High-band share (5–10 kHz)</span><b>${f.hfDb.toFixed(1)} dB</b>
+    <span>Groove regularity</span><b>${f.groove.toFixed(2)}</b>
+    <span>Jingle hits per second</span><b>${f.rate.toFixed(1)}</b>
+    <span>Groove pulse</span><b>${f.pulse?f.pulse.toFixed(0)+' BPM (16ths ÷ 4)':'–'}</b>
+    <span>Song tuning vs A440</span><b>${f.tuning>=0?'+':''}${f.tuning.toFixed(0)} cents</b>
+    <span>Notes measured</span><b>${f.notes}</b>
+    <span>Seconds analysed</span><b>${f.dur.toFixed(1)}</b>
+   </div></details>`;
+}
+
+/* ---------- audio ---------- */
+let actx;const ctx=()=>actx||(actx=new (window.AudioContext||window.webkitAudioContext)());
+function decode(ab){return new Promise((res,rej)=>{const p=ctx().decodeAudioData(ab,res,rej);if(p&&p.then)p.then(res,rej)})}
+async function toMono(buf){
+  let st=0,d=buf.duration;if(d>30){st=(d-30)/2;d=30}
+  const oc=new OfflineAudioContext(1,Math.ceil(d*SR),SR);
+  const s=oc.createBufferSource();s.buffer=buf;s.connect(oc.destination);s.start(0,st,d);
+  return (await oc.startRendering()).getChannelData(0);
+}
+
+const T={};
+function tables(n){if(T[n])return T[n];const b=Math.log2(n),rev=new Uint32Array(n);
+  for(let i=0;i<n;i++){let r=0,x=i;for(let j=0;j<b;j++){r=(r<<1)|(x&1);x>>=1}rev[i]=r}
+  const co=new Float64Array(n/2),si=new Float64Array(n/2),w=new Float64Array(n);
+  for(let i=0;i<n/2;i++){co[i]=Math.cos(2*Math.PI*i/n);si[i]=-Math.sin(2*Math.PI*i/n)}
+  for(let i=0;i<n;i++)w[i]=.5-.5*Math.cos(2*Math.PI*i/(n-1));
+  return T[n]={rev,co,si,w,re:new Float64Array(n),im:new Float64Array(n)}}
+function spectrum(x,off,n,out){
+  const{rev,co,si,w,re,im}=tables(n);re.fill(0);im.fill(0);
+  for(let i=0;i<n;i++)re[rev[i]]=x[off+i]*w[i];
+  for(let sz=2;sz<=n;sz<<=1){const h=sz>>1,st=n/sz;
+    for(let i=0;i<n;i+=sz)for(let j=0;j<h;j++){const k=j*st,wr=co[k],wi=si[k],a=i+j,b=a+h;
+      const tr=wr*re[b]-wi*im[b],ti=wr*im[b]+wi*re[b];re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti}}
+  for(let k=0;k<n/2;k++)out[k]=Math.hypot(re[k],im[k]);
+}
+
+function analyze(x,source){
+  const dur=x.length/SR;
+  let rms=0;for(let i=0;i<x.length;i++)rms+=x[i]*x[i];rms=Math.sqrt(rms/x.length);
+  if(dur<3)return{error:'The clip is too short. Record at least 5 seconds.'};
+  if(rms<0.003)return{error:'I could barely hear anything. Turn the music up or hold the phone closer.'};
+
+  /* rhythm / pandeiro */
+  const n1=1024,h1=256,fps=SR/h1,lo=Math.round(5000*n1/SR),hi=Math.round(10000*n1/SR);
+  const mag=new Float64Array(n1/2),prev=new Float64Array(n1/2);let first=true,eHF=0,eAll=0;const flux=[];
+  for(let off=0;off+n1<=x.length;off+=h1){
+    spectrum(x,off,n1,mag);let f=0;
+    for(let k=2;k<n1/2;k++){const p=mag[k]*mag[k];eAll+=p;if(k>=lo&&k<=hi)eHF+=p}
+    if(!first)for(let k=lo;k<=hi;k++){const d=Math.log1p(mag[k]*10)-Math.log1p(prev[k]*10);if(d>0)f+=d}
+    flux.push(f);prev.set(mag);first=false;
+  }
+  const hfDb=10*Math.log10((eHF+1e-12)/(eAll+1e-12));
+  const m=flux.reduce((a,b)=>a+b,0)/flux.length,z=flux.map(v=>v-m);
+  let r0=0;for(const v of z)r0+=v*v;
+  let groove=0,lag=0;const lmin=Math.round(.085*fps),lmax=Math.round(.42*fps);
+  for(let L=lmin;L<=lmax;L++){let s=0;for(let i=0;i+L<z.length;i++)s+=z[i]*z[i+L];s=s/(r0||1)*z.length/(z.length-L);if(s>groove){groove=s;lag=L}}
+  const sd=Math.sqrt(r0/z.length),th=m+.5*sd;let hits=0,lastHit=-99;
+  for(let i=3;i<flux.length-3;i++){let pk=flux[i]>th;for(let j=-3;j<=3&&pk;j++)if(flux[i+j]>flux[i])pk=false;if(pk&&i-lastHit>=5){hits++;lastHit=i}}
+  const rate=hits/dur;
+  const sHF=clamp((hfDb+32)/14),sG=clamp(groove/.45),sR=rate<3?rate/3:rate>16?Math.max(0,1-(rate-16)/8):1;
+  const pandeiro=100*(.35*sHF+.45*sG+.2*sR);
+  const ls=lag/fps;let pulse=0;if(ls){let b=60/ls;while(b>160)b/=2;while(b<60)b*=2;pulse=b}
+
+  /* tuning */
+  const n2=4096,h2=1024,m2=new Float64Array(n2/2),k0=Math.ceil(180*n2/SR),k1=Math.floor(2000*n2/SR);
+  let C=0,Sn=0,W=0;const pk=[];
+  for(let off=0;off+n2<=x.length;off+=h2){
+    let fr=0;for(let i=off;i<off+n2;i+=4)fr+=x[i]*x[i];if(Math.sqrt(fr/(n2/4))<rms*.3)continue;
+    spectrum(x,off,n2,m2);
+    const band=Array.from(m2.subarray(k0,k1+1)).sort((a,b)=>a-b),floor=band[band.length>>1]*6+1e-9;
+    const cand=[];for(let k=k0;k<=k1;k++)if(m2[k]>floor&&m2[k]>m2[k-1]&&m2[k]>=m2[k+1])cand.push(k);
+    cand.sort((a,b)=>m2[b]-m2[a]);
+    for(const k of cand.slice(0,6)){
+      const a=Math.log(m2[k-1]+1e-12),b=Math.log(m2[k]),c=Math.log(m2[k+1]+1e-12),den=a-2*b+c,p=den?.5*(a-c)/den:0;
+      const s=12*Math.log2((k+p)*SR/n2/440),w=Math.log(m2[k]/floor);
+      pk.push([s,w]);C+=w*Math.cos(2*Math.PI*s);Sn+=w*Math.sin(2*Math.PI*s);W+=w;
+    }
+  }
+  if(pk.length<20)return{error:'I couldn’t pick out enough notes. Try a longer or louder clip.'};
+  const o=Math.atan2(Sn,C)/(2*Math.PI);let D=0;
+  for(const[s,w]of pk){let d=s-o;d-=Math.round(d);D+=w*Math.abs(d)*100}
+  return{source,dur,pandeiro,hfDb,groove,rate,pulse,offCents:D/W,tuning:o*100,notes:pk.length};
+}
+
+/* ---------- flow ---------- */
+const stage=$('stage'),status=t=>$('status').textContent=t;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function run(getSamples,source){
+  busy=true;stage.classList.add('listening');
+  try{const x=await getSamples();status('Analysing…');await wait(30);last=analyze(x,source)}
+  catch(e){last={error:e&&e.name==='NotAllowedError'?'Microphone access was blocked. Allow it in your browser’s site settings and tap again.':'Couldn’t read that audio. Try another file or recording ('+String(e&&e.message||e).replace(/[<>&]/g,'')+').'}}
+  busy=false;stage.classList.remove('listening');status('Tap to listen again');renderResult();
+  $('result').scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function fromFile(file,source){status('Reading audio…');return toMono(await decode(await file.arrayBuffer()))}
+function micAllowed(){
+  if(!navigator.mediaDevices?.getUserMedia||!window.isSecureContext)return false;
+  let framed=true;try{framed=window.self!==window.top}catch(e){}
+  if(!framed)return true;
+  const fp=document.permissionsPolicy||document.featurePolicy;return !!(fp&&fp.allowsFeature('microphone'));
+}
+let busy=false;
+async function recordMic(secs){
+  const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const c=ctx();if(c.state==='suspended')await c.resume();
+  const srcN=c.createMediaStreamSource(st),proc=c.createScriptProcessor(4096,1,1),mute=c.createGain();mute.gain.value=0;
+  const parts=[];let n=0;const need=Math.ceil(secs*c.sampleRate);
+  const done=new Promise(res=>{proc.onaudioprocess=e=>{const d=e.inputBuffer.getChannelData(0);parts.push(new Float32Array(d));n+=d.length;
+    let s=0;for(let i=0;i<d.length;i+=8)s+=d[i]*d[i];stage.style.setProperty('--lvl',Math.min(1,Math.sqrt(s/(d.length/8))*6).toFixed(2));
+    status('Listening… '+Math.max(0,Math.ceil((need-n)/c.sampleRate)));if(n>=need)res()}});
+  srcN.connect(proc);proc.connect(mute);mute.connect(c.destination);
+  await done;proc.disconnect();srcN.disconnect();st.getTracks().forEach(t=>t.stop());stage.style.setProperty('--lvl',0);
+  const raw=new Float32Array(n);let o=0;for(const p of parts){raw.set(p,o);o+=p.length}
+  const buf=c.createBuffer(1,n,c.sampleRate);buf.getChannelData(0).set(raw);
+  return toMono(buf);
+}
+$('go').onclick=()=>{
+  if(busy)return;
+  if(micAllowed()){status('Allow the microphone…');run(()=>recordMic(10),'live listening').catch(()=>{})}
+  else{status('Record the song, then come back');$('rec').click()}
+};
+$('rec').onchange=e=>{const f=e.target.files[0];if(f)run(()=>fromFile(f),'your recording');e.target.value=''};
+$('pick').onchange=e=>{const f=e.target.files[0];if(f)run(()=>fromFile(f),f.name.replace(/[<>&"]/g,''));e.target.value=''};
+
+/* demo songs, synthesised on the device */
+async function synth(isP){
+  const dur=10,oc=new OfflineAudioContext(1,SR*dur,SR),out=oc.createGain();out.gain.value=.5;out.connect(oc.destination);
+  const spb=60/96,s16=spb/4,mf=m=>440*2**((m-69)/12),det=()=>isP?(Math.random()*2-1)*45:0;
+  const nb=oc.createBuffer(1,SR,SR),nd=nb.getChannelData(0);for(let i=0;i<SR;i++)nd[i]=Math.random()*2-1;
+  const note=(t,len,m,type,vol)=>{const os=oc.createOscillator(),g=oc.createGain(),lp=oc.createBiquadFilter();
+    os.type=type;os.frequency.value=mf(m)*2**(det()/1200);lp.type='lowpass';lp.frequency.value=2500;
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+len);
+    os.connect(lp);lp.connect(g);g.connect(out);os.start(t);os.stop(t+len)};
+  const chords=[[60,64,67],[57,60,64],[62,65,69],[55,59,62]],mel=[72,74,76,74,72,69,71,72];
+  for(let c=0;c*2*spb<dur;c++)chords[c%4].forEach(m=>note(c*2*spb,2*spb,m,isP?'sawtooth':'triangle',.1));
+  for(let b=0;b*spb<dur;b++)note(b*spb,spb*.9,mel[b%8],'sine',.12);
+  for(let i=0;i*s16<dur;i++){const t=i*s16;
+    if(isP){const s=oc.createBufferSource(),hp=oc.createBiquadFilter(),g=oc.createGain();s.buffer=nb;hp.type='highpass';hp.frequency.value=6000;
+      const v=i%4===0?.6:i%2?.3:.45;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.06);
+      s.connect(hp);hp.connect(g);g.connect(out);s.start(t,Math.random()*.5,.08)}
+    if(i%4===0){const os=oc.createOscillator(),g=oc.createGain();os.frequency.setValueAtTime(isP?95:60,t);os.frequency.exponentialRampToValueAtTime(45,t+.15);
+      g.gain.setValueAtTime(.5,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);os.connect(g);g.connect(out);os.start(t);os.stop(t+.25)}
+  }
+  status('Playing demo in the lab…');return (await oc.startRendering()).getChannelData(0);
+}
+$('demoY').onclick=()=>run(()=>synth(true),'demo: pandeiro + out of tune');
+$('demoN').onclick=()=>run(()=>synth(false),'demo: clean, in tune, no pandeiro');
+
+renderSets();
+}
+</script>
+</body>
+</html>
